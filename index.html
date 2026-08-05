@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Control de Almacén — Lima y Provincia</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<style>
+  :root {
+    --purple: #702F8A;
+    --purple-dark: #591f70;
+    --purple-light: #E2D5F0;
+    --ok: #0f9d58;
+    --mal: #d93025;
+    --pend: #f4a300;
+    --bg: #f5f3f8;
+    --border: #e0dbe8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: Arial, Helvetica, sans-serif;
+    background: var(--bg);
+    margin: 0;
+    padding: 24px;
+    color: #2b2733;
+  }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; color: var(--purple); }
+  .subtitle { color: #6a6478; font-size: 13px; }
+  .version-badge {
+    background: var(--purple); color: white; font-size: 11px; font-weight: bold;
+    padding: 4px 10px; border-radius: 999px; letter-spacing: .03em;
+  }
+
+  /* ---------- Upload screen ---------- */
+  #uploadScreen {
+    background: white; border: 2px dashed var(--border); border-radius: 14px;
+    padding: 60px 24px; text-align: center; margin-top: 40px; transition: border-color .15s, background .15s;
+  }
+  #uploadScreen.dragover { border-color: var(--purple); background: #faf6fd; }
+  #uploadScreen h2 { color: var(--purple); font-size: 18px; margin: 0 0 8px; }
+  #uploadScreen p { color: #6a6478; font-size: 13px; margin: 0 0 20px; }
+  .upload-icon { font-size: 42px; margin-bottom: 10px; }
+  .btn {
+    display: inline-block; background: var(--purple); color: white; border: none;
+    padding: 10px 22px; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer;
+    font-family: Arial, sans-serif; transition: background .15s;
+  }
+  .btn:hover { background: var(--purple-dark); }
+  .btn.secondary { background: white; color: var(--purple); border: 1px solid var(--purple); }
+  .btn.secondary:hover { background: var(--purple-light); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  #fileInput { display: none; }
+  #fileNameLabel { font-size: 12px; color: #6a6478; margin-top: 12px; }
+  #uploadError {
+    display:none; margin-top: 14px; color: var(--mal); background: #fce8e6; border-radius: 8px;
+    padding: 10px 14px; font-size: 13px; text-align: left;
+  }
+  #uploadStatus { display: none; margin-top: 14px; color: var(--purple); font-size: 13px; }
+
+  /* ---------- Results screen ---------- */
+  #resultsScreen { display: none; }
+  .summary { display: flex; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+  .card {
+    background: white; border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 18px; min-width: 140px; box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+  }
+  .card .num { font-size: 22px; font-weight: bold; color: var(--purple); }
+  .card .label { font-size: 12px; color: #6a6478; text-transform: uppercase; letter-spacing: .04em; }
+
+  .toolbar {
+    display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; flex: 1; }
+  .controls input, .controls select {
+    padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px;
+    font-family: Arial, sans-serif;
+  }
+  .controls input { flex: 1; min-width: 200px; }
+  .downloads { display: flex; gap: 8px; }
+
+  .table-wrap {
+    background: white; border-radius: 10px; overflow: auto; border: 1px solid var(--border);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05); max-height: 70vh;
+  }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  thead th {
+    background: var(--purple); color: white; text-align: left; padding: 10px 12px;
+    position: sticky; top: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; z-index: 1;
+  }
+  tbody td { padding: 8px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; vertical-align: middle; }
+  tbody td.producto { white-space: normal; max-width: 480px; }
+  tbody tr:hover:not(.total-row) { background: #faf7fc; }
+  .center { text-align: center; }
+  .mono { font-family: 'Courier New', monospace; font-size: 12px; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: bold; color: white; }
+  .badge.lima { background: var(--purple); }
+  .badge.provincia { background: #9b59b6; }
+  .estado { display: inline-block; padding: 3px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+  .estado.ok { background: #e6f4ea; color: var(--ok); }
+  .estado.mal { background: #fce8e6; color: var(--mal); }
+  .estado.pendiente { background: #fff4dc; color: #9c6f00; }
+  .total-row td { background: var(--purple-light); font-weight: bold; color: var(--purple); padding: 8px 12px; }
+  footer { margin-top: 14px; font-size: 11px; color: #9a94a6; }
+  .reset-link { font-size: 12px; color: var(--purple); cursor: pointer; text-decoration: underline; background: none; border: none; padding: 0; }
+</style>
+</head>
+<body>
+
+  <div class="topbar">
+    <div>
+      <h1>Control de Almacén — Lima y Provincia</h1>
+      <div class="subtitle">Sube tu Excel de despacho y obtén el reporte ordenado, con pedidos duplicados combinados</div>
+    </div>
+    <span class="version-badge">xn 1.0</span>
+  </div>
+
+  <!-- ---------------- UPLOAD SCREEN ---------------- -->
+  <div id="uploadScreen">
+    <div class="upload-icon">📄</div>
+    <h2>Sube tu archivo Excel de despacho</h2>
+    <p>Arrastra tu archivo .xlsx aquí, o haz clic para seleccionarlo. Se procesará automáticamente al formato Lima / Provincia.</p>
+    <input type="file" id="fileInput" accept=".xlsx,.xls">
+    <button class="btn" id="chooseFileBtn">Seleccionar archivo Excel</button>
+    <div id="fileNameLabel"></div>
+    <div id="uploadStatus">Procesando archivo…</div>
+    <div id="uploadError"></div>
+  </div>
+
+  <!-- ---------------- RESULTS SCREEN ---------------- -->
+  <div id="resultsScreen">
+    <div class="summary">
+      <div class="card"><div class="num" id="limaCount">0</div><div class="label">Lima</div></div>
+      <div class="card"><div class="num" id="provCount">0</div><div class="label">Provincia</div></div>
+      <div class="card"><div class="num" id="totalCount">0</div><div class="label">Total pedidos</div></div>
+    </div>
+
+    <div class="toolbar">
+      <div class="controls">
+        <input id="search" type="text" placeholder="Buscar por código, producto, almacén...">
+        <select id="zonaFilter">
+          <option value="">Todas las zonas</option>
+          <option value="LIMA">Lima</option>
+          <option value="PROVINCIA">Provincia</option>
+        </select>
+      </div>
+      <div class="downloads">
+        <button class="btn" id="downloadExcelBtn">⬇ Descargar Excel</button>
+        <button class="btn secondary" id="downloadPdfBtn">⬇ Descargar PDF</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table id="dataTable">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Provincia</th>
+            <th>Código</th>
+            <th>Almacén</th>
+            <th>Producto</th>
+            <th>Cantidad</th>
+            <th>Estado</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+
+    <footer>
+      Los pedidos con el mismo número se muestran en una sola línea (producto y cantidad combinados).
+      &nbsp;•&nbsp; <button class="reset-link" id="resetBtn">Subir otro archivo</button>
+    </footer>
+  </div>
+
+<script>
+const MESES = {1:'ene',2:'feb',3:'mar',4:'abr',5:'may',6:'jun',7:'jul',8:'ago',9:'sep',10:'oct',11:'nov',12:'dic'};
+const ESTADOS_OK = new Set(['DELIVERED','VALIDADO','ENTREGADO']);
+const ESTADOS_MAL = new Set(['CANCEL','DEVUELTO','CANCELADO','RECHAZADO']);
+
+let processedBlocks = [];
+let limaTotal = 0, provTotal = 0;
+
+function norm(s) {
+  return (s || '').toString().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+}
+
+function findColIndex(headers, candidates) {
+  const normHeaders = headers.map(norm);
+  for (const cand of candidates) {
+    const idx = normHeaders.indexOf(norm(cand));
+    if (idx !== -1) return idx;
+  }
+  return -1;
+}
+
+function parseDateParts(raw) {
+  // expects dd/mm/yyyy (also tolerates d/m/yyyy)
+  if (!raw) return null;
+  const s = raw.toString().trim();
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (!m) return null;
+  return { d: parseInt(m[1], 10), m: parseInt(m[2], 10), y: m[3].length === 2 ? '20' + m[3] : m[3] };
+}
+
+function shortDate(raw) {
+  const p = parseDateParts(raw);
+  if (!p) return raw || '';
+  const mes = MESES[p.m] || '';
+  return String(p.d).padStart(2, '0') + '-' + mes;
+}
+
+function fechaSortKey(raw) {
+  const p = parseDateParts(raw);
+  if (!p) return '9999-99-99';
+  return p.y + '-' + String(p.m).padStart(2, '0') + '-' + String(p.d).padStart(2, '0');
+}
+
+function estadoClass(v) {
+  const u = (v || '').trim().toUpperCase();
+  if (ESTADOS_OK.has(u)) return 'ok';
+  if (ESTADOS_MAL.has(u)) return 'mal';
+  if (u === '') return '';
+  return 'pendiente';
+}
+
+function processWorkbook(workbook) {
+  // find the sheet: prefer one named 'dispatch', else first sheet
+  let sheetName = workbook.SheetNames.find(n => norm(n) === 'DISPATCH') || workbook.SheetNames[0];
+  const ws = workbook.Sheets[sheetName];
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+  if (!rows.length) throw new Error('El archivo no tiene datos.');
+
+  const headers = rows[0];
+  const iFecha = findColIndex(headers, ['FECHA DESPACHO']);
+  const iProducto = findColIndex(headers, ['PRODUCTO']);
+  const iAlmacen = findColIndex(headers, ['ALMACEN', 'ALMACÉN']);
+  const iDepartamento = findColIndex(headers, ['DEPARTAMENTO']);
+  const iCantidad = findColIndex(headers, ['CANTIDAD']);
+  const iPedido = findColIndex(headers, ['NRO PEDIDO', 'NRO. PEDIDO', 'N PEDIDO']);
+  const iEstado = findColIndex(headers, ['ESTADO DESPACHO']);
+
+  const missing = [];
+  if (iFecha === -1) missing.push('FECHA DESPACHO');
+  if (iProducto === -1) missing.push('PRODUCTO');
+  if (iAlmacen === -1) missing.push('ALMACÉN');
+  if (iDepartamento === -1) missing.push('DEPARTAMENTO');
+  if (iCantidad === -1) missing.push('CANTIDAD');
+  if (iPedido === -1) missing.push('NRO. PEDIDO');
+  if (missing.length) {
+    throw new Error('No se encontraron estas columnas en el archivo: ' + missing.join(', '));
+  }
+
+  const orders = new Map(); // pedido -> array of rows
+  for (let r = 1; r < rows.length; r++) {
+    const row = rows[r];
+    if (!row || row.every(v => v === '' || v === undefined || v === null)) continue;
+    const pedido = (row[iPedido] || '').toString().trim();
+    if (!pedido) continue;
+    if (!orders.has(pedido)) orders.set(pedido, []);
+    orders.get(pedido).push(row);
+  }
+
+  const merged = [];
+  for (const [pedido, recs] of orders.entries()) {
+    const base = recs[0];
+    const producto = recs.map(r => (r[iProducto] || '').toString().trim()).join(' - ');
+    const cantidad = recs.map(r => (r[iCantidad] || '').toString().trim()).join('+');
+    const estado = iEstado !== -1 ? (base[iEstado] || '').toString().trim() : '';
+    const departamento = (base[iDepartamento] || '').toString().trim();
+    merged.push({
+      fechaRaw: (base[iFecha] || '').toString().trim(),
+      fecha: shortDate(base[iFecha]),
+      zona: norm(departamento) === 'LIMA' ? 'LIMA' : 'PROVINCIA',
+      pedido: pedido,
+      almacen: (base[iAlmacen] || '').toString().trim(),
+      producto: producto,
+      cantidad: cantidad,
+      estado: estado
+    });
+  }
+
+  // group by date, then LIMA before PROVINCIA, sorted chronologically
+  const byDate = new Map();
+  for (const rec of merged) {
+    if (!byDate.has(rec.fechaRaw)) byDate.set(rec.fechaRaw, []);
+    byDate.get(rec.fechaRaw).push(rec);
+  }
+  const dates = Array.from(byDate.keys()).sort((a, b) => fechaSortKey(a).localeCompare(fechaSortKey(b)));
+
+  const blocks = [];
+  let lima = 0, prov = 0;
+  for (const d of dates) {
+    const recs = byDate.get(d);
+    for (const zona of ['LIMA', 'PROVINCIA']) {
+      const zonaRecs = recs.filter(r => r.zona === zona);
+      if (!zonaRecs.length) continue;
+      blocks.push({ zona, records: zonaRecs });
+      if (zona === 'LIMA') lima += zonaRecs.length; else prov += zonaRecs.length;
+    }
+  }
+
+  return { blocks, lima, prov };
+}
+
+function renderResults(result) {
+  processedBlocks = result.blocks;
+  limaTotal = result.lima;
+  provTotal = result.prov;
+
+  document.getElementById('limaCount').textContent = limaTotal;
+  document.getElementById('provCount').textContent = provTotal;
+  document.getElementById('totalCount').textContent = limaTotal + provTotal;
+
+  const tbody = document.getElementById('tableBody');
+  tbody.innerHTML = '';
+  for (const block of processedBlocks) {
+    const zonaClass = block.zona === 'LIMA' ? 'lima' : 'provincia';
+    for (const rec of block.records) {
+      const tr = document.createElement('tr');
+      tr.className = 'row ' + zonaClass;
+      tr.dataset.zona = block.zona;
+      const eClass = estadoClass(rec.estado);
+      tr.innerHTML = `
+        <td>${escapeHtml(rec.fecha)}</td>
+        <td><span class="badge ${zonaClass}">${rec.zona}</span></td>
+        <td class="mono">${escapeHtml(rec.pedido)}</td>
+        <td>${escapeHtml(rec.almacen)}</td>
+        <td class="producto">${escapeHtml(rec.producto)}</td>
+        <td class="center">${escapeHtml(rec.cantidad)}</td>
+        <td class="center"><span class="estado ${eClass}">${escapeHtml(rec.estado) || '—'}</span></td>`;
+      tbody.appendChild(tr);
+    }
+    const totalTr = document.createElement('tr');
+    totalTr.className = 'total-row';
+    totalTr.innerHTML = `<td colspan="2">TOTAL DE PEDIDOS ${block.zona}</td><td colspan="5">${block.records.length}</td>`;
+    tbody.appendChild(totalTr);
+  }
+
+  document.getElementById('uploadScreen').style.display = 'none';
+  document.getElementById('resultsScreen').style.display = 'block';
+}
+
+function escapeHtml(s) {
+  return (s || '').toString()
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// ---------------- Filters ----------------
+function applyFilters() {
+  const q = document.getElementById('search').value.trim().toLowerCase();
+  const zona = document.getElementById('zonaFilter').value;
+  document.querySelectorAll('#dataTable tbody tr.row').forEach(row => {
+    const matchesQ = !q || row.textContent.toLowerCase().includes(q);
+    const matchesZona = !zona || row.dataset.zona === zona;
+    row.style.display = (matchesQ && matchesZona) ? '' : 'none';
+  });
+}
+document.getElementById('search').addEventListener('input', applyFilters);
+document.getElementById('zonaFilter').addEventListener('change', applyFilters);
+
+// ---------------- Upload handling ----------------
+const uploadScreen = document.getElementById('uploadScreen');
+const fileInput = document.getElementById('fileInput');
+const chooseFileBtn = document.getElementById('chooseFileBtn');
+const uploadError = document.getElementById('uploadError');
+const uploadStatus = document.getElementById('uploadStatus');
+const fileNameLabel = document.getElementById('fileNameLabel');
+
+chooseFileBtn.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => {
+  if (e.target.files.length) handleFile(e.target.files[0]);
+});
+
+['dragover'].forEach(ev => uploadScreen.addEventListener(ev, e => {
+  e.preventDefault(); uploadScreen.classList.add('dragover');
+}));
+['dragleave', 'drop'].forEach(ev => uploadScreen.addEventListener(ev, e => {
+  e.preventDefault(); uploadScreen.classList.remove('dragover');
+}));
+uploadScreen.addEventListener('drop', e => {
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+
+function handleFile(file) {
+  uploadError.style.display = 'none';
+  fileNameLabel.textContent = file.name;
+  uploadStatus.style.display = 'block';
+  const reader = new FileReader();
+  reader.onload = evt => {
+    try {
+      const data = new Uint8Array(evt.target.result);
+      const workbook = XLSX.read(data, { type: 'array' });
+      const result = processWorkbook(workbook);
+      uploadStatus.style.display = 'none';
+      renderResults(result);
+    } catch (err) {
+      uploadStatus.style.display = 'none';
+      uploadError.style.display = 'block';
+      uploadError.textContent = 'No se pudo procesar el archivo: ' + err.message;
+    }
+  };
+  reader.onerror = () => {
+    uploadStatus.style.display = 'none';
+    uploadError.style.display = 'block';
+    uploadError.textContent = 'No se pudo leer el archivo.';
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  document.getElementById('resultsScreen').style.display = 'none';
+  uploadScreen.style.display = 'block';
+  fileInput.value = '';
+  fileNameLabel.textContent = '';
+  document.getElementById('search').value = '';
+  document.getElementById('zonaFilter').value = '';
+});
+
+// ---------------- Excel export ----------------
+document.getElementById('downloadExcelBtn').addEventListener('click', async () => {
+  const wb = new ExcelJS.Workbook();
+  const sh = wb.addWorksheet('SALIDA');
+  const PURPLE = 'FF702F8A';
+  const PURPLE_LIGHT = 'FFE2D5F0';
+
+  sh.columns = [
+    { header: 'FECHA', width: 12 },
+    { header: 'PROVINCIA', width: 13 },
+    { header: 'CODIGO', width: 20 },
+    { header: 'ALMACEN', width: 14 },
+    { header: 'PRODUCTO', width: 70 },
+    { header: 'CANTIDAD', width: 12 },
+    { header: 'ESTADO', width: 18 },
+  ];
+  const headerRow = sh.getRow(1);
+  headerRow.eachCell(cell => {
+    cell.font = { name: 'Arial', bold: true, color: { argb: 'FFFFFFFF' }, size: 12 };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PURPLE } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+  });
+
+  let lima = 0, prov = 0;
+  for (const block of processedBlocks) {
+    for (const rec of block.records) {
+      const row = sh.addRow([rec.fecha, rec.zona, rec.pedido, rec.almacen, rec.producto, rec.cantidad, rec.estado]);
+      row.eachCell((cell, colNumber) => {
+        cell.font = { name: 'Arial', size: 10 };
+        cell.alignment = { horizontal: colNumber === 5 ? 'left' : 'center', vertical: 'middle' };
+        if ([2, 3, 4].includes(colNumber)) {
+          cell.font = { name: 'Arial', bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PURPLE } };
+        }
+      });
+    }
+    const totalRow = sh.addRow([`TOTAL DE PEDIDOS ${block.zona}`, block.records.length, '', '', '', '', '']);
+    totalRow.eachCell(cell => {
+      cell.font = { name: 'Arial', bold: true, size: 11, color: { argb: 'FF702F8A' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PURPLE_LIGHT } };
+    });
+    if (block.zona === 'LIMA') lima += block.records.length; else prov += block.records.length;
+  }
+  sh.views = [{ state: 'frozen', ySplit: 1 }];
+
+  const resumen = wb.addWorksheet('RESUMEN');
+  resumen.getCell('A1').value = 'Resumen de pedidos';
+  resumen.getCell('A1').font = { name: 'Arial', bold: true, size: 13 };
+  resumen.getCell('A3').value = 'Zona';
+  resumen.getCell('B3').value = 'Total de pedidos (únicos)';
+  ['A3', 'B3'].forEach(ref => {
+    resumen.getCell(ref).font = { name: 'Arial', bold: true, color: { argb: 'FFFFFFFF' } };
+    resumen.getCell(ref).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PURPLE } };
+  });
+  resumen.getCell('A4').value = 'LIMA'; resumen.getCell('B4').value = lima;
+  resumen.getCell('A5').value = 'PROVINCIA'; resumen.getCell('B5').value = prov;
+  resumen.getCell('A6').value = 'TOTAL'; resumen.getCell('B6').value = lima + prov;
+  resumen.getColumn(1).width = 22;
+  resumen.getColumn(2).width = 26;
+
+  const buffer = await wb.xlsx.writeBuffer();
+  downloadBlob(new Blob([buffer], { type: 'application/octet-stream' }), 'Control de almacen - Lima y Provincia.xlsx');
+});
+
+// ---------------- PDF export ----------------
+document.getElementById('downloadPdfBtn').addEventListener('click', () => {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  const body = [];
+  for (const block of processedBlocks) {
+    for (const rec of block.records) {
+      body.push([rec.fecha, rec.zona, rec.pedido, rec.almacen, rec.producto, rec.cantidad, rec.estado, false]);
+    }
+    body.push([`TOTAL DE PEDIDOS ${block.zona}`, block.records.length, '', '', '', '', '', true]);
+  }
+  doc.setFontSize(14);
+  doc.setTextColor(112, 47, 138);
+  doc.text('Control de Almacén — Lima y Provincia', 40, 30);
+
+  doc.autoTable({
+    head: [['Fecha', 'Provincia', 'Código', 'Almacén', 'Producto', 'Cantidad', 'Estado']],
+    body: body.map(r => r.slice(0, 7)),
+    startY: 45,
+    styles: { font: 'helvetica', fontSize: 8, cellPadding: 4, overflow: 'linebreak' },
+    headStyles: { fillColor: [112, 47, 138], textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 4: { cellWidth: 260 } },
+    didParseCell: function (data) {
+      const isTotal = body[data.row.index] && body[data.row.index][7] === true;
+      if (data.section === 'body' && isTotal) {
+        data.cell.styles.fillColor = [226, 213, 240];
+        data.cell.styles.textColor = [112, 47, 138];
+        data.cell.styles.fontStyle = 'bold';
+      }
+    },
+  });
+
+  doc.save('Control de almacen - Lima y Provincia.pdf');
+});
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>

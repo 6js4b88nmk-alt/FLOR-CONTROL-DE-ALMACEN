@@ -108,6 +108,18 @@
   .total-row td { background: var(--purple-light); font-weight: bold; color: var(--purple); padding: 8px 12px; }
   footer { margin-top: 14px; font-size: 11px; color: #9a94a6; }
   .reset-link { font-size: 12px; color: var(--purple); cursor: pointer; text-decoration: underline; background: none; border: none; padding: 0; }
+
+  #filterSummary { display: none; margin-bottom: 12px; }
+  .filter-summary-bar {
+    background: white; border: 1px solid var(--border); border-left: 4px solid var(--purple);
+    border-radius: 8px; padding: 10px 14px; font-size: 13px; color: #2b2733;
+  }
+  .filter-summary-bar .fs-total { font-weight: bold; color: var(--purple); }
+  .fs-days { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .fs-day-chip {
+    background: var(--purple-light); color: var(--purple); border-radius: 999px;
+    padding: 3px 12px; font-size: 12px; font-weight: 600;
+  }
 </style>
 </head>
 <body>
@@ -154,6 +166,8 @@
         <button class="btn secondary" id="downloadPdfBtn">⬇ Descargar PDF</button>
       </div>
     </div>
+
+    <div id="filterSummary"></div>
 
     <div class="table-wrap">
       <table id="dataTable">
@@ -326,6 +340,8 @@ function renderResults(result) {
       const tr = document.createElement('tr');
       tr.className = 'row ' + zonaClass;
       tr.dataset.zona = block.zona;
+      tr.dataset.fecha = rec.fecha;
+      tr.dataset.cantidad = rec.cantidad;
       const eClass = estadoClass(rec.estado);
       tr.innerHTML = `
         <td>${escapeHtml(rec.fecha)}</td>
@@ -353,14 +369,59 @@ function escapeHtml(s) {
 }
 
 // ---------------- Filters ----------------
+function sumCantidad(str) {
+  return (str || '').toString().split('+')
+    .reduce((acc, part) => acc + (parseInt(part, 10) || 0), 0);
+}
+
 function applyFilters() {
   const q = document.getElementById('search').value.trim().toLowerCase();
   const zona = document.getElementById('zonaFilter').value;
+  const visibleRows = [];
   document.querySelectorAll('#dataTable tbody tr.row').forEach(row => {
     const matchesQ = !q || row.textContent.toLowerCase().includes(q);
     const matchesZona = !zona || row.dataset.zona === zona;
-    row.style.display = (matchesQ && matchesZona) ? '' : 'none';
+    const visible = matchesQ && matchesZona;
+    row.style.display = visible ? '' : 'none';
+    if (visible) visibleRows.push(row);
   });
+  updateFilterSummary(visibleRows, q, zona);
+}
+
+function updateFilterSummary(visibleRows, q, zona) {
+  const el = document.getElementById('filterSummary');
+  if (!q && !zona) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+
+  const totalPedidos = visibleRows.length;
+  const totalUnidades = visibleRows.reduce((acc, row) => acc + sumCantidad(row.dataset.cantidad), 0);
+
+  // desglose por fecha (cuántas unidades salieron cada día para lo filtrado)
+  const porFecha = new Map();
+  for (const row of visibleRows) {
+    const f = row.dataset.fecha || '—';
+    const cant = sumCantidad(row.dataset.cantidad);
+    porFecha.set(f, (porFecha.get(f) || { pedidos: 0, unidades: 0 }));
+    const acc = porFecha.get(f);
+    acc.pedidos += 1;
+    acc.unidades += cant;
+  }
+
+  const chips = Array.from(porFecha.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([f, v]) => `<span class="fs-day-chip">${escapeHtml(f)}: ${v.unidades} und. (${v.pedidos} pedido${v.pedidos === 1 ? '' : 's'})</span>`)
+    .join('');
+
+  el.style.display = 'block';
+  el.innerHTML = `
+    <div class="filter-summary-bar">
+      <span class="fs-total">${totalPedidos}</span> pedido${totalPedidos === 1 ? '' : 's'} encontrado${totalPedidos === 1 ? '' : 's'}
+      &nbsp;·&nbsp; <span class="fs-total">${totalUnidades}</span> unidad${totalUnidades === 1 ? '' : 'es'} en total
+      ${porFecha.size > 1 ? `<div class="fs-days">${chips}</div>` : ''}
+    </div>`;
 }
 document.getElementById('search').addEventListener('input', applyFilters);
 document.getElementById('zonaFilter').addEventListener('change', applyFilters);
